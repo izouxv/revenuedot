@@ -30,6 +30,7 @@ Later
 ## Endpoints and screens
 - `POST /v1/receipts` with an App Store app. `fetch_token` is a StoreKit 2 JWS, a StoreKit 1 base64 receipt or an Xcode StoreKit test receipt (`apps/server/src/stores/apple/index.ts`).
 - `POST /v1/notifications/apple/{appId}` takes App Store Server Notifications v2 (`apps/server/src/stores/apple/notifications.ts`). It stores the raw body and forwards the exact body to the app's forwarding URL.
+- Keep the [notification response](https://developer.apple.com/documentation/appstoreservernotifications/responding-to-app-store-server-notifications) path short. Insert verified type, subtype and environment with the raw body to avoid a separate database round trip. Mark processing complete only after applying the notification, and keep verification and processing errors visible.
 - Code: JWS checks in `jws.ts`, the receipt parser in `receipt.ts` and `asn1.ts`, the App Store Server API client in `api.ts` and the mapping in `map.ts`.
 - `POST /v2/projects/{id}/apps/{app_id}/actions/verify_credentials` asks Apple whether the key works, and `GET .../store_settings` shows what is configured.
 - Dashboard: the app page `/projects/:projectId/apps/:appId` (`AppConfig.tsx`) holds the key, the notification URL with its last received time, and the forwarding URL.

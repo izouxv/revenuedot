@@ -242,8 +242,13 @@ export function appleNotificationRoutes(deps: Deps) {
       }
     }
     const id = newId("ntf_", 16);
-    // 0 until the forward's answer is recorded: one the Worker cancels stays 0, and the cron retries it.
-    await db.insert(storeNotifications).values({ id, projectId: app.projectId, appId: app.id, store, body: raw, receivedAt: deps.now(), forwardStatus: app.notificationForwardUrl ? 0 : null });
+    const env = n?.data?.environment ?? n?.summary?.environment;
+    await db.insert(storeNotifications).values({
+      id, projectId: app.projectId, appId: app.id, store, body: raw, receivedAt: deps.now(),
+      type: n?.notificationType ?? null, subtype: n?.subtype ?? null, environment: env ? env.toLowerCase() : null,
+      // 0 until the forward's answer is recorded: one the Worker cancels stays 0, and the cron retries it.
+      forwardStatus: app.notificationForwardUrl ? 0 : null,
+    });
     if (app.notificationForwardUrl) forward(c, db, app.notificationForwardUrl, raw, contentType, id);
     const fail = async (status: 400 | 500, message: string) => {
       await db.update(storeNotifications).set({ error: message }).where(eq(storeNotifications.id, id));
@@ -251,9 +256,6 @@ export function appleNotificationRoutes(deps: Deps) {
     };
     try {
       if (!n) throw verifyError;
-      const env = n.data?.environment ?? n.summary?.environment;
-      await db.update(storeNotifications).set({ type: n.notificationType, subtype: n.subtype ?? null, environment: env ? env.toLowerCase() : null })
-        .where(eq(storeNotifications.id, id));
       // Only a request Apple signed gets the app's sealed In-App Purchase key (refund answers, re-reads), in memory only.
       const known = await processNotification(deps, await withStoreSecretsOrNone(deps, app), n);
       await db.update(storeNotifications).set({ processedAt: deps.now() }).where(eq(storeNotifications.id, id));

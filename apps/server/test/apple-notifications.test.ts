@@ -89,7 +89,17 @@ describe("App Store Server Notifications V2", () => {
     h = await subscribed();
     h.setNow(T0 + 30 * DAY + 3_600_000);
     const back = transaction({ transactionId: "2000000003", originalTransactionId: "2000000001", purchaseDate: T0 + 30 * DAY + 3_600_000, expiresDate: T0 + 60 * DAY, signedDate: T0 + 30 * DAY + 3_600_000 });
-    expect(types(await send("SUBSCRIBED", "RESUBSCRIBE", back))).toEqual(["RENEWAL"]);
+    const updates = vi.spyOn(h.db, "update");
+    try {
+      expect(types(await send("SUBSCRIBED", "RESUBSCRIBE", back))).toEqual(["RENEWAL"]);
+      // Only the completion write should need a separate round trip after insertion.
+      expect(updates.mock.calls.filter(([table]) => table === schema.storeNotifications)).toHaveLength(1);
+    } finally {
+      updates.mockRestore();
+    }
+    const [row] = await h.db.select().from(schema.storeNotifications);
+    expect(row).toMatchObject({ type: "SUBSCRIBED", subtype: "RESUBSCRIBE", environment: "production", error: null });
+    expect(row!.processedAt).not.toBeNull();
   });
 
   it("DID_FAIL_TO_RENEW/GRACE_PERIOD: BILLING_ISSUE with the grace end and CANCELLATION(BILLING_ERROR); access continues", async () => {
@@ -273,6 +283,18 @@ describe("rejected notifications", () => {
     const [row] = await h.db.select().from(schema.storeNotifications);
     expect(row).toMatchObject({ body: forged, rejected: true });
     expect(row!.error).toMatch(/trusted root/);
+  });
+
+  it("keeps the verified envelope metadata without marking a failed transaction as processed", async () => {
+    h = await appleHarness();
+    const tx = transaction({ environment: "Sandbox", bundleId: "com.example.other" });
+    const body = await notificationBody(pki, "SUBSCRIBED", "RESUBSCRIBE", tx, null);
+    expect((await h.notify(body)).status).toBe(400);
+    const [row] = await h.db.select().from(schema.storeNotifications);
+    expect(row).toMatchObject({ type: "SUBSCRIBED", subtype: "RESUBSCRIBE", environment: "sandbox", processedAt: null });
+    expect(row!.error).toMatch(/bundle id/);
+    expect(await lastReceived()).toBeNull();
+    expect(await h.newEvents()).toEqual([]);
   });
 
   it("bad JSON and a missing signedPayload are 400", async () => {
